@@ -48,12 +48,12 @@ Responsibilities:
 - Parse CLI arguments.
 - Scan project paths for supported lockfiles.
 - Dispatch discovered lockfiles to ecosystem crates.
-- Combine ecosystem results through the core crate.
 - Select output file path and format.
+- Call `lord-of-dx-ring-of-power` to build the final BOM file content.
 - Write the final BOM file.
 - Present user-facing errors, warnings, and verbose output.
 
-The CLI must not parse ecosystem lockfile internals directly.
+The CLI must not parse ecosystem lockfile internals directly, build CycloneDX structures, deduplicate components, or serialize BOM content. Its final responsibility is file I/O: write the string returned by `lord-of-dx-ring-of-power` to disk.
 
 ### `lord-of-dx-ring-of-power`
 
@@ -64,12 +64,27 @@ Responsibilities:
 - Define common component types used by ecosystem crates.
 - Define the CycloneDX BOM model.
 - Serialize BOMs to JSON and XML.
+- Expose the high-level BOM creation API used by the CLI.
 - Deduplicate components by canonical purl.
 - Define shared error and warning types.
 - Define adapter traits for ecosystem crates.
 - Define registry-client abstractions for metadata enrichment.
 
 This crate owns the stable contracts that future ecosystem crates implement.
+
+### BOM Creation Contract
+
+`lord-of-dx-cli` dispatches discovered lockfiles to ecosystem crates and receives component collections plus warnings. It then passes those results and the requested output format to `lord-of-dx-ring-of-power`.
+
+`lord-of-dx-ring-of-power` owns the complete BOM creation pipeline:
+
+- Normalize component data returned by ecosystem crates.
+- Deduplicate components by canonical purl.
+- Build the CycloneDX BOM structure.
+- Serialize the BOM as JSON or XML.
+- Return the serialized BOM content to the CLI.
+
+The core API should return an owned `String` for serialized BOM content. A borrowed `&str`/string slice is not appropriate for this boundary because serialization creates new content owned by the core function, and the CLI needs an owned value it can write after the function returns.
 
 ### `lord-of-dx-ring-of-rubygem`
 
@@ -104,9 +119,10 @@ Responsibilities:
 4. Each ecosystem crate parses its lockfile into package identities.
 5. Each ecosystem crate enriches package identities through registry calls when metadata is needed.
 6. Ecosystem crates return components and warnings to the CLI.
-7. `lord-of-dx-ring-of-power` merges and deduplicates components by canonical purl.
-8. `lord-of-dx-ring-of-power` serializes one CycloneDX BOM.
-9. The CLI writes `bom.json` or `bom.xml`.
+7. The CLI passes all component collections and the requested format to `lord-of-dx-ring-of-power`.
+8. `lord-of-dx-ring-of-power` merges, deduplicates, builds, and serializes one CycloneDX BOM.
+9. `lord-of-dx-ring-of-power` returns serialized BOM content as an owned `String`.
+10. The CLI writes that string to `bom.json` or `bom.xml`.
 
 ## Error Handling
 
