@@ -2,7 +2,10 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
-use crate::{Component, CoreError, bom::Bom};
+use crate::{
+    Component, CoreError,
+    bom::{Bom, XmlBom},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputFormat {
@@ -15,14 +18,13 @@ pub fn build_bom_content(
     format: OutputFormat,
 ) -> Result<String, CoreError> {
     let components = deduplicate_by_purl(components);
-    let bom = Bom::new(components, format!("urn:uuid:{}", Uuid::new_v4()));
+    let serial_number = format!("urn:uuid:{}", Uuid::new_v4());
 
     match format {
-        OutputFormat::Json => serde_json::to_string_pretty(&bom)
+        OutputFormat::Json => serde_json::to_string_pretty(&Bom::new(components, serial_number))
             .map_err(|error| CoreError::Serialize(error.to_string())),
-        OutputFormat::Xml => {
-            quick_xml::se::to_string(&bom).map_err(|error| CoreError::Serialize(error.to_string()))
-        }
+        OutputFormat::Xml => quick_xml::se::to_string(&XmlBom::new(components, serial_number))
+            .map_err(|error| CoreError::Serialize(error.to_string())),
     }
 }
 
@@ -67,7 +69,11 @@ mod tests {
         let xml = build_bom_content(vec![component], OutputFormat::Xml).unwrap();
 
         assert!(xml.contains("<bom"));
+        assert!(!xml.contains("<bomFormat>"));
+        assert!(xml.contains(r#"specVersion="1.5""#));
+        assert!(xml.contains(r#"<component type="library">"#));
         assert!(xml.contains("<name>rake</name>"));
         assert!(xml.contains("<purl>pkg:gem/rake@13.0.6</purl>"));
+        assert!(xml.contains(r#"<hash alg="SHA-256">abc123</hash>"#));
     }
 }
