@@ -1,0 +1,18 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    actionpack (7.0.8.4)
+      activesupport (= 7.0.8.4)
+    nokogiri (1.16.5-arm64-darwin)
+    rake (13.0.6)
+
+PLATFORMS
+  arm64-darwin-23
+
+DEPENDENCIES
+  actionpack
+  nokogiri
+  rake
+
+BUNDLED WITH
+   2.5.9
