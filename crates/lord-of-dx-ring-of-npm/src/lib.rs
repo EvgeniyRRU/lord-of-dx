@@ -16,8 +16,16 @@ pub fn components_from_package_lock(path: &Path) -> Result<Vec<Component>, NpmEr
 }
 
 fn component_from_package(package: NpmPackage) -> Component {
-    let purl = format!("pkg:npm/{}@{}", package.name, package.version);
+    let purl_name = purl_name_from_package_name(&package.name);
+    let purl = format!("pkg:npm/{}@{}", purl_name, package.version);
     Component::new("npm", &package.name, &package.version, &purl)
+}
+
+fn purl_name_from_package_name(name: &str) -> String {
+    match name.strip_prefix('@') {
+        Some(scoped_name) => format!("%40{scoped_name}"),
+        None => name.to_string(),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -43,7 +51,7 @@ mod tests {
         assert_eq!(components[0].ecosystem, "npm");
         assert_eq!(components[0].name, "@scope/widget");
         assert_eq!(components[0].version, "2.3.4");
-        assert_eq!(components[0].purl, "pkg:npm/@scope/widget@2.3.4");
+        assert_eq!(components[0].purl, "pkg:npm/%40scope/widget@2.3.4");
         assert_eq!(components[1].purl, "pkg:npm/lodash@4.17.21");
     }
 }

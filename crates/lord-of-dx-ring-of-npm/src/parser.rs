@@ -64,7 +64,7 @@ fn package_name_from_node_modules_path(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_package_lock;
+    use super::{NpmParseError, parse_package_lock};
 
     #[test]
     fn parses_lockfile_v3_packages() {
@@ -76,5 +76,13 @@ mod tests {
         assert_eq!(packages[0].version, "2.3.4");
         assert_eq!(packages[1].name, "lodash");
         assert_eq!(packages[1].version, "4.17.21");
+    }
+
+    #[test]
+    fn rejects_unsupported_lockfile_versions() {
+        let content = r#"{"lockfileVersion":1,"packages":{}}"#;
+        let error = parse_package_lock(content).unwrap_err();
+
+        assert!(matches!(error, NpmParseError::UnsupportedVersion(1)));
     }
 }
