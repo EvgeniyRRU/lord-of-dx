@@ -70,5 +70,8 @@ mod tests {
         assert_eq!(packages[1].name, "nokogiri");
         assert_eq!(packages[1].version, "1.16.5");
         assert_eq!(packages[1].platform.as_deref(), Some("arm64-darwin"));
+        assert_eq!(packages[2].name, "rake");
+        assert_eq!(packages[2].version, "13.0.6");
+        assert_eq!(packages[2].platform, None);
     }
 }

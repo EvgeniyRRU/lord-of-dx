@@ -34,3 +34,26 @@ pub enum RubyError {
     #[error(transparent)]
     Parse(#[from] RubyParseError),
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::components_from_gemfile_lock;
+
+    #[test]
+    fn creates_components_from_gemfile_lock() {
+        let path = Path::new("tests/fixtures/Gemfile.lock");
+        let components = components_from_gemfile_lock(path).unwrap();
+
+        assert_eq!(components.len(), 3);
+        assert_eq!(components[0].ecosystem, "gem");
+        assert_eq!(components[0].name, "actionpack");
+        assert_eq!(components[0].version, "7.0.8.4");
+        assert_eq!(components[0].purl, "pkg:gem/actionpack@7.0.8.4");
+        assert_eq!(
+            components[1].purl,
+            "pkg:gem/nokogiri@1.16.5?platform=arm64-darwin"
+        );
+    }
+}
