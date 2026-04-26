@@ -32,15 +32,13 @@ pub fn parse_gemfile_lock(content: &str) -> Result<Vec<RubyPackage>, RubyParseEr
             continue;
         }
 
-        if in_gem_section {
-            if let Some(captures) = spec.captures(line) {
-                let (version, platform) = split_version(captures.get(2).unwrap().as_str());
-                packages.push(RubyPackage {
-                    name: captures.get(1).unwrap().as_str().to_string(),
-                    version,
-                    platform,
-                });
-            }
+        if in_gem_section && let Some(captures) = spec.captures(line) {
+            let (version, platform) = split_version(captures.get(2).unwrap().as_str());
+            packages.push(RubyPackage {
+                name: captures.get(1).unwrap().as_str().to_string(),
+                version,
+                platform,
+            });
         }
     }
 
