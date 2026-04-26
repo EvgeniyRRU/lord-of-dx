@@ -43,3 +43,27 @@ fn writes_json_bom_for_multiple_lockfiles() {
     assert!(content.contains(r#""purl": "pkg:gem/rake@13.0.6""#));
     assert!(content.contains(r#""purl": "pkg:npm/lodash@4.17.21""#));
 }
+
+#[test]
+fn writes_empty_bom_when_supported_lockfile_has_no_components() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::write(
+        temp.path().join("package-lock.json"),
+        r#"{"lockfileVersion":3,"packages":{"":{"name":"demo","version":"1.0.0"}}}"#,
+    )
+    .unwrap();
+
+    let output = temp.path().join("bom.json");
+    let mut cmd = Command::cargo_bin("lordofdx").unwrap();
+    cmd.arg("--path")
+        .arg(temp.path())
+        .arg("--output")
+        .arg(&output)
+        .arg("--format")
+        .arg("json");
+
+    cmd.assert().success();
+
+    let content = fs::read_to_string(output).unwrap();
+    assert!(content.contains(r#""components": []"#));
+}

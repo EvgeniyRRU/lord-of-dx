@@ -37,20 +37,23 @@ pub fn run(args: Args) -> Result<()> {
     let mut components: Vec<Component> = Vec::new();
     let gemfile = path.join("Gemfile.lock");
     let package_lock = path.join("package-lock.json");
+    let mut found_supported_lockfile = false;
 
     if gemfile.exists() {
+        found_supported_lockfile = true;
         components.extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(
             &gemfile,
         )?);
     }
 
     if package_lock.exists() {
+        found_supported_lockfile = true;
         components.extend(lord_of_dx_ring_of_npm::components_from_package_lock(
             &package_lock,
         )?);
     }
 
-    if components.is_empty() {
+    if !found_supported_lockfile {
         bail!("no supported lockfiles found in {}", path.display());
     }
 
