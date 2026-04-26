@@ -9,7 +9,7 @@ The MVP supports:
 - CycloneDX JSON output
 - CycloneDX XML output
 
-It does not run package managers or modify projects. It reads existing lockfiles and combines all supported lockfiles found in a project into one BOM.
+It does not run package managers, install dependencies, or modify dependency manifests and lockfiles. It reads existing lockfiles and combines all supported lockfiles found in a project into one BOM. If `--output` is omitted, the BOM file is written into the project directory.
 
 ## Usage
 
