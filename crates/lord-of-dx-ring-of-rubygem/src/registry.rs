@@ -1,4 +1,4 @@
-use lord_of_dx_ring_of_power::{Component, Hash, License};
+use lord_of_dx_ring_of_power::{Component, Hash, License, Warning};
 use serde::Deserialize;
 
 pub const RUBYGEMS_API_BASE: &str = "https://rubygems.org";
@@ -31,35 +31,83 @@ pub async fn enrich_component_from_base_url(
     client: &reqwest::Client,
     component: &mut Component,
     base_url: &str,
-) {
+    platform: Option<&str>,
+) -> Option<Warning> {
     let url = format!("{base_url}/api/v1/versions/{}.json", component.name);
     let response = client.get(url).send().await;
-    let Ok(response) = response else { return };
+    let Ok(response) = response else {
+        return Some(warning(component, "registry request failed"));
+    };
     let Ok(response) = response.error_for_status() else {
-        return;
+        return Some(warning(
+            component,
+            "registry returned an unsuccessful status",
+        ));
     };
     let versions = response.json::<Vec<RubyGemVersionResponse>>().await;
-    let Ok(versions) = versions else { return };
-    if let Some(metadata) = versions
-        .into_iter()
-        .find(|item| item.number == component.version)
-        .map(RubyGemVersion::from)
-    {
+    let Ok(versions) = versions else {
+        return Some(warning(component, "registry response JSON was invalid"));
+    };
+    if let Some(metadata) = metadata_for_requested_version(versions, &component.version, platform) {
         metadata_to_component(component, metadata);
+        return None;
     }
+
+    Some(warning(
+        component,
+        "registry metadata for version was not found",
+    ))
 }
 
-pub async fn enrich_component(client: &reqwest::Client, component: &mut Component) {
-    enrich_component_from_base_url(client, component, RUBYGEMS_API_BASE).await;
+pub async fn enrich_component(
+    client: &reqwest::Client,
+    component: &mut Component,
+    platform: Option<&str>,
+) -> Option<Warning> {
+    enrich_component_from_base_url(client, component, RUBYGEMS_API_BASE, platform).await
 }
 
 #[derive(Debug, Deserialize)]
 struct RubyGemVersionResponse {
     authors: String,
     number: String,
+    platform: Option<String>,
     summary: String,
     sha: String,
     licenses: Option<Vec<String>>,
+}
+
+fn matches_requested_version(
+    item: &RubyGemVersionResponse,
+    version: &str,
+    platform: Option<&str>,
+) -> bool {
+    if item.number != version {
+        return false;
+    }
+
+    match platform {
+        Some(platform) => item.platform.as_deref() == Some(platform),
+        None => item.platform.as_deref().unwrap_or("ruby") == "ruby",
+    }
+}
+
+fn metadata_for_requested_version(
+    versions: Vec<RubyGemVersionResponse>,
+    version: &str,
+    platform: Option<&str>,
+) -> Option<RubyGemVersion> {
+    versions
+        .into_iter()
+        .find(|item| matches_requested_version(item, version, platform))
+        .map(RubyGemVersion::from)
+}
+
+fn warning(component: &Component, message: &str) -> Warning {
+    Warning {
+        package: component.purl.clone(),
+        message: message.to_string(),
+    }
 }
 
 impl From<RubyGemVersionResponse> for RubyGemVersion {
@@ -75,7 +123,10 @@ impl From<RubyGemVersionResponse> for RubyGemVersion {
 
 #[cfg(test)]
 mod tests {
-    use super::{RubyGemVersion, enrich_component_from_base_url, metadata_to_component};
+    use super::{
+        RubyGemVersion, RubyGemVersionResponse, enrich_component_from_base_url,
+        metadata_for_requested_version, metadata_to_component,
+    };
 
     fn lockfile_component() -> lord_of_dx_ring_of_power::Component {
         lord_of_dx_ring_of_power::Component::new("gem", "rake", "13.0.6", "pkg:gem/rake@13.0.6")
@@ -121,9 +172,11 @@ mod tests {
         let client = reqwest::Client::new();
         let mut component = lockfile_component();
 
-        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+        let warning =
+            enrich_component_from_base_url(&client, &mut component, &server.uri(), None).await;
 
         assert_eq!(component, lockfile_component());
+        assert!(warning.is_some());
     }
 
     #[tokio::test]
@@ -142,9 +195,11 @@ mod tests {
         let client = reqwest::Client::new();
         let mut component = lockfile_component();
 
-        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+        let warning =
+            enrich_component_from_base_url(&client, &mut component, &server.uri(), None).await;
 
         assert_eq!(component, lockfile_component());
+        assert!(warning.is_some());
     }
 
     #[tokio::test]
@@ -165,8 +220,38 @@ mod tests {
         let client = reqwest::Client::new();
         let mut component = lockfile_component();
 
-        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+        let warning =
+            enrich_component_from_base_url(&client, &mut component, &server.uri(), None).await;
 
         assert_eq!(component, lockfile_component());
+        assert!(warning.is_some());
+    }
+
+    #[test]
+    fn selects_platform_specific_rubygems_metadata() {
+        let versions = vec![
+            RubyGemVersionResponse {
+                authors: "Nokogiri Team".to_string(),
+                number: "1.16.5".to_string(),
+                platform: Some("ruby".to_string()),
+                summary: "source build".to_string(),
+                sha: "ruby-sha".to_string(),
+                licenses: Some(vec!["MIT".to_string()]),
+            },
+            RubyGemVersionResponse {
+                authors: "Nokogiri Team".to_string(),
+                number: "1.16.5".to_string(),
+                platform: Some("arm64-darwin".to_string()),
+                summary: "darwin build".to_string(),
+                sha: "darwin-sha".to_string(),
+                licenses: Some(vec!["MIT".to_string()]),
+            },
+        ];
+
+        let metadata =
+            metadata_for_requested_version(versions, "1.16.5", Some("arm64-darwin")).unwrap();
+
+        assert_eq!(metadata.summary, "darwin build");
+        assert_eq!(metadata.sha, "darwin-sha");
     }
 }

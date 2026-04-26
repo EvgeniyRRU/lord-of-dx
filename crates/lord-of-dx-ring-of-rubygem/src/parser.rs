@@ -12,20 +12,30 @@ pub struct RubyPackage {
 pub enum RubyParseError {
     #[error("invalid Gemfile.lock parser regex: {0}")]
     Regex(String),
+    #[error("Gemfile.lock does not contain a GEM section")]
+    MissingGemSection,
+    #[error("Gemfile.lock GEM section does not contain parseable gem specs")]
+    NoGemSpecs,
 }
 
 pub fn parse_gemfile_lock(content: &str) -> Result<Vec<RubyPackage>, RubyParseError> {
+    if content.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+
     let section =
-        Regex::new(r"^[A-Z]+$").map_err(|error| RubyParseError::Regex(error.to_string()))?;
+        Regex::new(r"^[A-Z][A-Z ]*$").map_err(|error| RubyParseError::Regex(error.to_string()))?;
     let spec = Regex::new(r"^\s{4}(\S+?)\s+\((\S+?)\)$")
         .map_err(|error| RubyParseError::Regex(error.to_string()))?;
     let mut in_gem_section = false;
+    let mut saw_gem_section = false;
     let mut packages = Vec::new();
 
     for line in content.lines() {
         if section.is_match(line) {
             if line == "GEM" {
                 in_gem_section = true;
+                saw_gem_section = true;
             } else if in_gem_section {
                 break;
             }
@@ -42,6 +52,14 @@ pub fn parse_gemfile_lock(content: &str) -> Result<Vec<RubyPackage>, RubyParseEr
         }
     }
 
+    if !saw_gem_section {
+        return Err(RubyParseError::MissingGemSection);
+    }
+
+    if packages.is_empty() {
+        return Err(RubyParseError::NoGemSpecs);
+    }
+
     Ok(packages)
 }
 
@@ -54,7 +72,7 @@ fn split_version(value: &str) -> (String, Option<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_gemfile_lock;
+    use super::{RubyParseError, parse_gemfile_lock};
 
     #[test]
     fn parses_gem_section_and_platform() {
@@ -71,5 +89,19 @@ mod tests {
         assert_eq!(packages[2].name, "rake");
         assert_eq!(packages[2].version, "13.0.6");
         assert_eq!(packages[2].platform, None);
+    }
+
+    #[test]
+    fn rejects_non_empty_content_without_gem_section() {
+        let error = parse_gemfile_lock("not a Gemfile.lock").unwrap_err();
+
+        assert!(matches!(error, RubyParseError::MissingGemSection));
+    }
+
+    #[test]
+    fn rejects_gem_section_without_parseable_specs() {
+        let error = parse_gemfile_lock("GEM\n  specs:\n    not-a-spec\n").unwrap_err();
+
+        assert!(matches!(error, RubyParseError::NoGemSpecs));
     }
 }

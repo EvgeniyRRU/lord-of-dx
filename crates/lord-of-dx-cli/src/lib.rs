@@ -2,7 +2,7 @@ use std::{fs, path::PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
-use lord_of_dx_ring_of_power::{Component, OutputFormat, build_bom_content};
+use lord_of_dx_ring_of_power::{Component, OutputFormat, Warning, build_bom_content};
 
 const DISABLE_REGISTRY_ENRICHMENT_ENV: &str = "LORD_OF_DX_DISABLE_REGISTRY_ENRICHMENT";
 
@@ -37,6 +37,7 @@ pub async fn run(args: Args) -> Result<()> {
         verbose,
     } = args;
     let mut components: Vec<Component> = Vec::new();
+    let mut warnings: Vec<Warning> = Vec::new();
     let gemfile = path.join("Gemfile.lock");
     let package_lock = path.join("package-lock.json");
     let mut found_supported_lockfile = false;
@@ -51,8 +52,9 @@ pub async fn run(args: Args) -> Result<()> {
                 )?,
             );
         } else {
-            components
-                .extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(&gemfile).await?);
+            let result = lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(&gemfile).await?;
+            components.extend(result.components);
+            warnings.extend(result.warnings);
         }
     }
 
@@ -65,8 +67,10 @@ pub async fn run(args: Args) -> Result<()> {
                 )?,
             );
         } else {
-            components
-                .extend(lord_of_dx_ring_of_npm::components_from_package_lock(&package_lock).await?);
+            let result =
+                lord_of_dx_ring_of_npm::components_from_package_lock(&package_lock).await?;
+            components.extend(result.components);
+            warnings.extend(result.warnings);
         }
     }
 
@@ -91,5 +95,62 @@ pub async fn run(args: Args) -> Result<()> {
         eprintln!("wrote {}", output.display());
     }
 
+    if let Some(output) = warning_output(&warnings, verbose) {
+        eprint!("{output}");
+    }
+
     Ok(())
+}
+
+fn warning_output(warnings: &[Warning], verbose: bool) -> Option<String> {
+    if warnings.is_empty() {
+        return None;
+    }
+
+    if verbose {
+        return Some(
+            warnings
+                .iter()
+                .map(|warning| format!("warning: {}: {}\n", warning.package, warning.message))
+                .collect(),
+        );
+    }
+
+    Some(format!(
+        "completed with {} warning(s); rerun with --verbose for details\n",
+        warnings.len()
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use lord_of_dx_ring_of_power::Warning;
+
+    use super::warning_output;
+
+    #[test]
+    fn summarizes_warnings_when_not_verbose() {
+        let warnings = vec![Warning {
+            package: "rake".to_string(),
+            message: "registry enrichment failed".to_string(),
+        }];
+
+        assert_eq!(
+            warning_output(&warnings, false),
+            Some("completed with 1 warning(s); rerun with --verbose for details\n".to_string())
+        );
+    }
+
+    #[test]
+    fn prints_warning_details_when_verbose() {
+        let warnings = vec![Warning {
+            package: "rake".to_string(),
+            message: "registry enrichment failed".to_string(),
+        }];
+
+        assert_eq!(
+            warning_output(&warnings, true),
+            Some("warning: rake: registry enrichment failed\n".to_string())
+        );
+    }
 }

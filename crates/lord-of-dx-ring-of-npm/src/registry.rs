@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use lord_of_dx_ring_of_power::{Component, License};
+use lord_of_dx_ring_of_power::{Component, License, Warning};
 use serde::Deserialize;
 
 pub const NPM_REGISTRY_BASE: &str = "https://registry.npmjs.org";
@@ -22,28 +22,51 @@ pub async fn enrich_component_from_base_url(
     client: &reqwest::Client,
     component: &mut Component,
     base_url: &str,
-) {
+) -> Option<Warning> {
     let encoded_name = urlencoding::encode(&component.name);
     let url = format!("{base_url}/{encoded_name}");
     let response = client.get(url).send().await;
-    let Ok(response) = response else { return };
+    let Ok(response) = response else {
+        return Some(warning(component, "registry request failed"));
+    };
     let Ok(response) = response.error_for_status() else {
-        return;
+        return Some(warning(
+            component,
+            "registry returned an unsuccessful status",
+        ));
     };
     let package = response.json::<NpmPackageMetadata>().await;
-    let Ok(package) = package else { return };
+    let Ok(package) = package else {
+        return Some(warning(component, "registry response JSON was invalid"));
+    };
     if let Some(metadata) = package.versions.get(&component.version).cloned() {
         metadata_to_component(component, metadata);
+        return None;
     }
+
+    Some(warning(
+        component,
+        "registry metadata for version was not found",
+    ))
 }
 
-pub async fn enrich_component(client: &reqwest::Client, component: &mut Component) {
-    enrich_component_from_base_url(client, component, NPM_REGISTRY_BASE).await;
+pub async fn enrich_component(
+    client: &reqwest::Client,
+    component: &mut Component,
+) -> Option<Warning> {
+    enrich_component_from_base_url(client, component, NPM_REGISTRY_BASE).await
 }
 
 #[derive(Debug, Deserialize)]
 struct NpmPackageMetadata {
     versions: BTreeMap<String, NpmVersionMetadata>,
+}
+
+fn warning(component: &Component, message: &str) -> Warning {
+    Warning {
+        package: component.purl.clone(),
+        message: message.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -97,9 +120,10 @@ mod tests {
         let client = reqwest::Client::new();
         let mut component = lockfile_component();
 
-        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+        let warning = enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
 
         assert_eq!(component, lockfile_component());
+        assert!(warning.is_some());
     }
 
     #[tokio::test]
@@ -118,9 +142,10 @@ mod tests {
         let client = reqwest::Client::new();
         let mut component = lockfile_component();
 
-        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+        let warning = enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
 
         assert_eq!(component, lockfile_component());
+        assert!(warning.is_some());
     }
 
     #[tokio::test]
@@ -141,8 +166,9 @@ mod tests {
         let client = reqwest::Client::new();
         let mut component = lockfile_component();
 
-        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+        let warning = enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
 
         assert_eq!(component, lockfile_component());
+        assert!(warning.is_some());
     }
 }

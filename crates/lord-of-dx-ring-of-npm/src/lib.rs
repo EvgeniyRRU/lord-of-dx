@@ -1,6 +1,6 @@
 use std::{fs, path::Path, time::Duration};
 
-use lord_of_dx_ring_of_power::Component;
+use lord_of_dx_ring_of_power::{Component, Warning};
 
 mod parser;
 mod registry;
@@ -11,13 +11,31 @@ pub use registry::NPM_REGISTRY_BASE;
 const REGISTRY_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONCURRENT_ENRICHMENT_REQUESTS: usize = 16;
 
-pub async fn components_from_package_lock(path: &Path) -> Result<Vec<Component>, NpmError> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NpmComponents {
+    pub components: Vec<Component>,
+    pub warnings: Vec<Warning>,
+}
+
+pub async fn components_from_package_lock(path: &Path) -> Result<NpmComponents, NpmError> {
     let content = fs::read_to_string(path)?;
     let packages = parse_package_lock(&content)?;
     let Some(client) = registry_client() else {
-        return Ok(components_from_packages_without_enrichment(packages));
+        let components = components_from_packages_without_enrichment(packages);
+        let warnings = components
+            .iter()
+            .map(|component| Warning {
+                package: component.purl.clone(),
+                message: "registry client could not be created".to_string(),
+            })
+            .collect();
+        return Ok(NpmComponents {
+            components,
+            warnings,
+        });
     };
     let mut components = Vec::new();
+    let mut warnings = Vec::new();
     let mut packages = packages.into_iter();
 
     loop {
@@ -37,8 +55,8 @@ pub async fn components_from_package_lock(path: &Path) -> Result<Vec<Component>,
                 let fallback = component.clone();
                 let handle = tokio::spawn(async move {
                     let mut component = component;
-                    registry::enrich_component(&client, &mut component).await;
-                    component
+                    let warning = registry::enrich_component(&client, &mut component).await;
+                    (component, warning)
                 });
                 (handle, fallback)
             })
@@ -46,13 +64,27 @@ pub async fn components_from_package_lock(path: &Path) -> Result<Vec<Component>,
 
         for (handle, fallback) in handles {
             match handle.await {
-                Ok(component) => components.push(component),
-                Err(_) => components.push(fallback),
+                Ok((component, warning)) => {
+                    if let Some(warning) = warning {
+                        warnings.push(warning);
+                    }
+                    components.push(component);
+                }
+                Err(_) => {
+                    warnings.push(Warning {
+                        package: fallback.purl.clone(),
+                        message: "registry enrichment task failed".to_string(),
+                    });
+                    components.push(fallback);
+                }
             }
         }
     }
 
-    Ok(components)
+    Ok(NpmComponents {
+        components,
+        warnings,
+    })
 }
 
 #[doc(hidden)]
