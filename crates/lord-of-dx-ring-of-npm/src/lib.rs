@@ -15,7 +15,7 @@ pub async fn components_from_package_lock(path: &Path) -> Result<Vec<Component>,
     let content = fs::read_to_string(path)?;
     let packages = parse_package_lock(&content)?;
     let Some(client) = registry_client() else {
-        return Ok(packages.into_iter().map(component_from_package).collect());
+        return Ok(components_from_packages_without_enrichment(packages));
     };
     let mut components = Vec::new();
     let mut packages = packages.into_iter();
@@ -55,11 +55,25 @@ pub async fn components_from_package_lock(path: &Path) -> Result<Vec<Component>,
     Ok(components)
 }
 
+#[doc(hidden)]
+pub fn components_from_package_lock_without_enrichment(
+    path: &Path,
+) -> Result<Vec<Component>, NpmError> {
+    let content = fs::read_to_string(path)?;
+    let packages = parse_package_lock(&content)?;
+
+    Ok(components_from_packages_without_enrichment(packages))
+}
+
 fn registry_client() -> Option<reqwest::Client> {
     reqwest::Client::builder()
         .timeout(REGISTRY_REQUEST_TIMEOUT)
         .build()
         .ok()
+}
+
+fn components_from_packages_without_enrichment(packages: Vec<NpmPackage>) -> Vec<Component> {
+    packages.into_iter().map(component_from_package).collect()
 }
 
 fn component_from_package(package: NpmPackage) -> Component {
@@ -87,12 +101,12 @@ pub enum NpmError {
 mod tests {
     use std::path::Path;
 
-    use super::components_from_package_lock;
+    use super::components_from_package_lock_without_enrichment;
 
-    #[tokio::test]
-    async fn creates_components_from_package_lock() {
+    #[test]
+    fn creates_components_from_package_lock() {
         let path = Path::new("tests/fixtures/package-lock.json");
-        let components = components_from_package_lock(path).await.unwrap();
+        let components = components_from_package_lock_without_enrichment(path).unwrap();
 
         assert_eq!(components.len(), 2);
         assert_eq!(components[0].ecosystem, "npm");

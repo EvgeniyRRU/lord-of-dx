@@ -2,12 +2,16 @@ use assert_cmd::Command;
 use predicates::prelude::*;
 use std::fs;
 
+const DISABLE_REGISTRY_ENRICHMENT_ENV: &str = "LORD_OF_DX_DISABLE_REGISTRY_ENRICHMENT";
+
 #[test]
 fn fails_when_no_supported_lockfiles_exist() {
     let temp = tempfile::tempdir().unwrap();
 
     let mut cmd = Command::cargo_bin("lordofdx").unwrap();
-    cmd.arg("--path").arg(temp.path());
+    cmd.arg("--path")
+        .arg(temp.path())
+        .env(DISABLE_REGISTRY_ENRICHMENT_ENV, "1");
 
     cmd.assert()
         .failure()
@@ -35,7 +39,8 @@ fn writes_json_bom_for_multiple_lockfiles() {
         .arg("--output")
         .arg(&output)
         .arg("--format")
-        .arg("json");
+        .arg("json")
+        .env(DISABLE_REGISTRY_ENRICHMENT_ENV, "1");
 
     cmd.assert().success();
 
@@ -60,7 +65,8 @@ fn writes_empty_bom_when_supported_lockfile_has_no_components() {
         .arg("--output")
         .arg(&output)
         .arg("--format")
-        .arg("json");
+        .arg("json")
+        .env(DISABLE_REGISTRY_ENRICHMENT_ENV, "1");
 
     cmd.assert().success();
 

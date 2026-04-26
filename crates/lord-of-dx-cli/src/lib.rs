@@ -4,6 +4,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 use lord_of_dx_ring_of_power::{Component, OutputFormat, build_bom_content};
 
+const DISABLE_REGISTRY_ENRICHMENT_ENV: &str = "LORD_OF_DX_DISABLE_REGISTRY_ENRICHMENT";
+
 #[derive(Debug, Parser)]
 #[command(name = "lordofdx")]
 pub struct Args {
@@ -38,17 +40,34 @@ pub async fn run(args: Args) -> Result<()> {
     let gemfile = path.join("Gemfile.lock");
     let package_lock = path.join("package-lock.json");
     let mut found_supported_lockfile = false;
+    let disable_registry_enrichment = std::env::var_os(DISABLE_REGISTRY_ENRICHMENT_ENV).is_some();
 
     if gemfile.exists() {
         found_supported_lockfile = true;
-        components
-            .extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(&gemfile).await?);
+        if disable_registry_enrichment {
+            components.extend(
+                lord_of_dx_ring_of_rubygem::components_from_gemfile_lock_without_enrichment(
+                    &gemfile,
+                )?,
+            );
+        } else {
+            components
+                .extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(&gemfile).await?);
+        }
     }
 
     if package_lock.exists() {
         found_supported_lockfile = true;
-        components
-            .extend(lord_of_dx_ring_of_npm::components_from_package_lock(&package_lock).await?);
+        if disable_registry_enrichment {
+            components.extend(
+                lord_of_dx_ring_of_npm::components_from_package_lock_without_enrichment(
+                    &package_lock,
+                )?,
+            );
+        } else {
+            components
+                .extend(lord_of_dx_ring_of_npm::components_from_package_lock(&package_lock).await?);
+        }
     }
 
     if !found_supported_lockfile {

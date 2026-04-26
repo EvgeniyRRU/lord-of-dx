@@ -15,7 +15,7 @@ pub async fn components_from_gemfile_lock(path: &Path) -> Result<Vec<Component>,
     let content = fs::read_to_string(path)?;
     let packages = parse_gemfile_lock(&content)?;
     let Some(client) = registry_client() else {
-        return Ok(packages.into_iter().map(component_from_package).collect());
+        return Ok(components_from_packages_without_enrichment(packages));
     };
     let mut components = Vec::new();
     let mut packages = packages.into_iter();
@@ -55,11 +55,25 @@ pub async fn components_from_gemfile_lock(path: &Path) -> Result<Vec<Component>,
     Ok(components)
 }
 
+#[doc(hidden)]
+pub fn components_from_gemfile_lock_without_enrichment(
+    path: &Path,
+) -> Result<Vec<Component>, RubyError> {
+    let content = fs::read_to_string(path)?;
+    let packages = parse_gemfile_lock(&content)?;
+
+    Ok(components_from_packages_without_enrichment(packages))
+}
+
 fn registry_client() -> Option<reqwest::Client> {
     reqwest::Client::builder()
         .timeout(REGISTRY_REQUEST_TIMEOUT)
         .build()
         .ok()
+}
+
+fn components_from_packages_without_enrichment(packages: Vec<RubyPackage>) -> Vec<Component> {
+    packages.into_iter().map(component_from_package).collect()
 }
 
 fn component_from_package(package: RubyPackage) -> Component {
@@ -86,12 +100,12 @@ pub enum RubyError {
 mod tests {
     use std::path::Path;
 
-    use super::components_from_gemfile_lock;
+    use super::components_from_gemfile_lock_without_enrichment;
 
-    #[tokio::test]
-    async fn creates_components_from_gemfile_lock() {
+    #[test]
+    fn creates_components_from_gemfile_lock() {
         let path = Path::new("tests/fixtures/Gemfile.lock");
-        let components = components_from_gemfile_lock(path).await.unwrap();
+        let components = components_from_gemfile_lock_without_enrichment(path).unwrap();
 
         assert_eq!(components.len(), 3);
         assert_eq!(components[0].ecosystem, "gem");
