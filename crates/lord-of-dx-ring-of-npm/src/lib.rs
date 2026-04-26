@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use lord_of_dx_ring_of_power::Component;
 
@@ -8,19 +8,58 @@ mod registry;
 pub use parser::{NpmPackage, NpmParseError, parse_package_lock};
 pub use registry::NPM_REGISTRY_BASE;
 
+const REGISTRY_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const CONCURRENT_ENRICHMENT_REQUESTS: usize = 16;
+
 pub async fn components_from_package_lock(path: &Path) -> Result<Vec<Component>, NpmError> {
     let content = fs::read_to_string(path)?;
     let packages = parse_package_lock(&content)?;
-    let client = reqwest::Client::new();
+    let Some(client) = registry_client() else {
+        return Ok(packages.into_iter().map(component_from_package).collect());
+    };
     let mut components = Vec::new();
+    let mut packages = packages.into_iter();
 
-    for package in packages {
-        let mut component = component_from_package(package);
-        registry::enrich_component(&client, &mut component).await;
-        components.push(component);
+    loop {
+        let batch = packages
+            .by_ref()
+            .take(CONCURRENT_ENRICHMENT_REQUESTS)
+            .collect::<Vec<_>>();
+        if batch.is_empty() {
+            break;
+        }
+
+        let handles = batch
+            .into_iter()
+            .map(|package| {
+                let client = client.clone();
+                let component = component_from_package(package);
+                let fallback = component.clone();
+                let handle = tokio::spawn(async move {
+                    let mut component = component;
+                    registry::enrich_component(&client, &mut component).await;
+                    component
+                });
+                (handle, fallback)
+            })
+            .collect::<Vec<_>>();
+
+        for (handle, fallback) in handles {
+            match handle.await {
+                Ok(component) => components.push(component),
+                Err(_) => components.push(fallback),
+            }
+        }
     }
 
     Ok(components)
+}
+
+fn registry_client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(REGISTRY_REQUEST_TIMEOUT)
+        .build()
+        .ok()
 }
 
 fn component_from_package(package: NpmPackage) -> Component {

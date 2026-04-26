@@ -18,16 +18,27 @@ pub fn metadata_to_component(component: &mut Component, metadata: NpmVersionMeta
     }
 }
 
-pub async fn enrich_component(client: &reqwest::Client, component: &mut Component) {
+pub async fn enrich_component_from_base_url(
+    client: &reqwest::Client,
+    component: &mut Component,
+    base_url: &str,
+) {
     let encoded_name = urlencoding::encode(&component.name);
-    let url = format!("{NPM_REGISTRY_BASE}/{encoded_name}");
+    let url = format!("{base_url}/{encoded_name}");
     let response = client.get(url).send().await;
     let Ok(response) = response else { return };
+    let Ok(response) = response.error_for_status() else {
+        return;
+    };
     let package = response.json::<NpmPackageMetadata>().await;
     let Ok(package) = package else { return };
     if let Some(metadata) = package.versions.get(&component.version).cloned() {
         metadata_to_component(component, metadata);
     }
+}
+
+pub async fn enrich_component(client: &reqwest::Client, component: &mut Component) {
+    enrich_component_from_base_url(client, component, NPM_REGISTRY_BASE).await;
 }
 
 #[derive(Debug, Deserialize)]
@@ -37,16 +48,20 @@ struct NpmPackageMetadata {
 
 #[cfg(test)]
 mod tests {
-    use super::{NpmVersionMetadata, metadata_to_component};
+    use super::{NpmVersionMetadata, enrich_component_from_base_url, metadata_to_component};
 
-    #[test]
-    fn maps_npm_metadata_to_component_fields() {
-        let mut component = lord_of_dx_ring_of_power::Component::new(
+    fn lockfile_component() -> lord_of_dx_ring_of_power::Component {
+        lord_of_dx_ring_of_power::Component::new(
             "npm",
             "lodash",
             "4.17.21",
             "pkg:npm/lodash@4.17.21",
-        );
+        )
+    }
+
+    #[test]
+    fn maps_npm_metadata_to_component_fields() {
+        let mut component = lockfile_component();
         let metadata = NpmVersionMetadata {
             description: Some("Lodash modular utilities.".to_string()),
             license: Some("MIT".to_string()),
@@ -62,5 +77,72 @@ mod tests {
             component.licenses.first(),
             Some(lord_of_dx_ring_of_power::License::Named(value)) if value == "MIT"
         ));
+    }
+
+    #[tokio::test]
+    async fn keeps_lockfile_component_when_npm_request_fails() {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = wiremock::MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/lodash"))
+            .respond_with(ResponseTemplate::new(500).set_body_string(
+                r#"{"versions":{"4.17.21":{"description":"Lodash modular utilities.","license":"MIT"}}}"#,
+            ))
+            .mount(&server)
+            .await;
+        let client = reqwest::Client::new();
+        let mut component = lockfile_component();
+
+        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+
+        assert_eq!(component, lockfile_component());
+    }
+
+    #[tokio::test]
+    async fn keeps_lockfile_component_when_npm_json_is_invalid() {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = wiremock::MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/lodash"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("not json"))
+            .mount(&server)
+            .await;
+        let client = reqwest::Client::new();
+        let mut component = lockfile_component();
+
+        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+
+        assert_eq!(component, lockfile_component());
+    }
+
+    #[tokio::test]
+    async fn keeps_lockfile_component_when_npm_version_is_missing() {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = wiremock::MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/lodash"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"versions":{"4.17.20":{"description":"Lodash modular utilities.","license":"MIT"}}}"#,
+            ))
+            .mount(&server)
+            .await;
+        let client = reqwest::Client::new();
+        let mut component = lockfile_component();
+
+        enrich_component_from_base_url(&client, &mut component, &server.uri()).await;
+
+        assert_eq!(component, lockfile_component());
     }
 }
