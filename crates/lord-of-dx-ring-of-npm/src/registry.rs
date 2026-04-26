@@ -58,6 +58,9 @@ mod tests {
             component.description.as_deref(),
             Some("Lodash modular utilities.")
         );
-        assert_eq!(component.licenses.len(), 1);
+        assert!(matches!(
+            component.licenses.first(),
+            Some(lord_of_dx_ring_of_power::License::Named(value)) if value == "MIT"
+        ));
     }
 }

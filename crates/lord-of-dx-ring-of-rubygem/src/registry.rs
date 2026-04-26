@@ -90,6 +90,9 @@ mod tests {
         assert_eq!(component.description.as_deref(), Some("Ruby build program"));
         assert_eq!(component.hashes[0].alg, "SHA-256");
         assert_eq!(component.hashes[0].content, "abc123");
-        assert_eq!(component.licenses.len(), 1);
+        assert!(matches!(
+            component.licenses.first(),
+            Some(lord_of_dx_ring_of_power::License::Named(value)) if value == "MIT"
+        ));
     }
 }
