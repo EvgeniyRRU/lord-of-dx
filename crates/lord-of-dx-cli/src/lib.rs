@@ -1,0 +1,75 @@
+use std::{fs, path::PathBuf};
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, ValueEnum};
+use lord_of_dx_ring_of_power::{Component, OutputFormat, build_bom_content};
+
+#[derive(Debug, Parser)]
+#[command(name = "lordofdx")]
+pub struct Args {
+    #[arg(short, long, default_value = ".")]
+    pub path: PathBuf,
+    #[arg(short, long)]
+    pub output: Option<PathBuf>,
+    #[arg(short, long, value_enum, default_value_t = CliFormat::Json)]
+    pub format: CliFormat,
+    #[arg(short, long)]
+    pub verbose: bool,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum CliFormat {
+    Json,
+    Xml,
+}
+
+pub fn run_blocking() -> Result<()> {
+    run(Args::parse())
+}
+
+pub fn run(args: Args) -> Result<()> {
+    let Args {
+        path,
+        output,
+        format,
+        verbose,
+    } = args;
+    let mut components: Vec<Component> = Vec::new();
+    let gemfile = path.join("Gemfile.lock");
+    let package_lock = path.join("package-lock.json");
+
+    if gemfile.exists() {
+        components.extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(
+            &gemfile,
+        )?);
+    }
+
+    if package_lock.exists() {
+        components.extend(lord_of_dx_ring_of_npm::components_from_package_lock(
+            &package_lock,
+        )?);
+    }
+
+    if components.is_empty() {
+        bail!("no supported lockfiles found in {}", path.display());
+    }
+
+    let output_format = match format {
+        CliFormat::Json => OutputFormat::Json,
+        CliFormat::Xml => OutputFormat::Xml,
+    };
+    let content = build_bom_content(components, output_format)?;
+    let output = output.unwrap_or_else(|| match format {
+        CliFormat::Json => path.join("bom.json"),
+        CliFormat::Xml => path.join("bom.xml"),
+    });
+
+    fs::write(&output, content)
+        .with_context(|| format!("failed to write BOM file {}", output.display()))?;
+
+    if verbose {
+        eprintln!("wrote {}", output.display());
+    }
+
+    Ok(())
+}
