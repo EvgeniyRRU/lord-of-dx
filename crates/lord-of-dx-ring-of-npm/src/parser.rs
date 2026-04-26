@@ -79,6 +79,27 @@ mod tests {
     }
 
     #[test]
+    fn parses_lockfile_v2_packages() {
+        let content = r#"{
+            "lockfileVersion": 2,
+            "packages": {
+                "": {
+                    "name": "demo",
+                    "version": "1.0.0"
+                },
+                "node_modules/left-pad": {
+                    "version": "1.3.0"
+                }
+            }
+        }"#;
+        let packages = parse_package_lock(content).unwrap();
+
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].name, "left-pad");
+        assert_eq!(packages[0].version, "1.3.0");
+    }
+
+    #[test]
     fn rejects_unsupported_lockfile_versions() {
         let content = r#"{"lockfileVersion":1,"packages":{}}"#;
         let error = parse_package_lock(content).unwrap_err();
