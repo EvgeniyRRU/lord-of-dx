@@ -8,7 +8,7 @@ mod registry;
 pub use parser::{RubyPackage, RubyParseError, parse_gemfile_lock};
 pub use registry::RUBYGEMS_API_BASE;
 
-pub async fn components_from_gemfile_lock(path: &Path) -> Result<Vec<Component>, RubyError> {
+pub fn components_from_gemfile_lock(path: &Path) -> Result<Vec<Component>, RubyError> {
     let content = fs::read_to_string(path)?;
     let packages = parse_gemfile_lock(&content)?;
 
