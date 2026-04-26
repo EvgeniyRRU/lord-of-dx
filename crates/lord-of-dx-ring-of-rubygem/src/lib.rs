@@ -8,11 +8,19 @@ mod registry;
 pub use parser::{RubyPackage, RubyParseError, parse_gemfile_lock};
 pub use registry::RUBYGEMS_API_BASE;
 
-pub fn components_from_gemfile_lock(path: &Path) -> Result<Vec<Component>, RubyError> {
+pub async fn components_from_gemfile_lock(path: &Path) -> Result<Vec<Component>, RubyError> {
     let content = fs::read_to_string(path)?;
     let packages = parse_gemfile_lock(&content)?;
+    let client = reqwest::Client::new();
+    let mut components = Vec::new();
 
-    Ok(packages.into_iter().map(component_from_package).collect())
+    for package in packages {
+        let mut component = component_from_package(package);
+        registry::enrich_component(&client, &mut component).await;
+        components.push(component);
+    }
+
+    Ok(components)
 }
 
 fn component_from_package(package: RubyPackage) -> Component {
@@ -41,10 +49,10 @@ mod tests {
 
     use super::components_from_gemfile_lock;
 
-    #[test]
-    fn creates_components_from_gemfile_lock() {
+    #[tokio::test]
+    async fn creates_components_from_gemfile_lock() {
         let path = Path::new("tests/fixtures/Gemfile.lock");
-        let components = components_from_gemfile_lock(path).unwrap();
+        let components = components_from_gemfile_lock(path).await.unwrap();
 
         assert_eq!(components.len(), 3);
         assert_eq!(components[0].ecosystem, "gem");

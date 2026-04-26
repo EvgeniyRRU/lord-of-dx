@@ -24,10 +24,10 @@ pub enum CliFormat {
 }
 
 pub fn run_blocking() -> Result<()> {
-    run(Args::parse())
+    tokio::runtime::Runtime::new()?.block_on(run(Args::parse()))
 }
 
-pub fn run(args: Args) -> Result<()> {
+pub async fn run(args: Args) -> Result<()> {
     let Args {
         path,
         output,
@@ -41,16 +41,14 @@ pub fn run(args: Args) -> Result<()> {
 
     if gemfile.exists() {
         found_supported_lockfile = true;
-        components.extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(
-            &gemfile,
-        )?);
+        components
+            .extend(lord_of_dx_ring_of_rubygem::components_from_gemfile_lock(&gemfile).await?);
     }
 
     if package_lock.exists() {
         found_supported_lockfile = true;
-        components.extend(lord_of_dx_ring_of_npm::components_from_package_lock(
-            &package_lock,
-        )?);
+        components
+            .extend(lord_of_dx_ring_of_npm::components_from_package_lock(&package_lock).await?);
     }
 
     if !found_supported_lockfile {
